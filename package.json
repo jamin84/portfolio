@@ -1,0 +1,26 @@
+{
+  "name": "ben-van-wagner-portfolio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "capture:planprep-dashboard": "node scripts/capture-planprep-dashboard.mjs",
+    "capture:gifs": "node scripts/capture-gifs.mjs",
+    "capture:sites": "node scripts/capture-sites.mjs",
+    "verify:visual": "node scripts/verify-visual.mjs"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.4.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "vite": "^6.1.0"
+  },
+  "devDependencies": {
+    "gifenc": "^1.0.3",
+    "playwright-core": "^1.62.1",
+    "sharp": "^0.35.3"
+  }
+}
