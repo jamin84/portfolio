@@ -13,8 +13,10 @@ const browser = await chromium.launch({
 
 try {
   for (const viewport of [
-    { name: 'desktop', width: 1440, height: 1100 },
-    { name: 'mobile', width: 390, height: 844 },
+    { name: 'mobile-375', width: 375, height: 812 },
+    { name: 'tablet-768', width: 768, height: 1024 },
+    { name: 'desktop-1280', width: 1280, height: 900 },
+    { name: 'desktop-1440', width: 1440, height: 1000 },
   ]) {
     const page = await browser.newPage({
       viewport: { width: viewport.width, height: viewport.height },
@@ -27,99 +29,123 @@ try {
     page.on('console', (message) => {
       if (message.type() === 'error') errors.push(message.text())
     })
-    page.on('requestfailed', (request) => {
-      errors.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText}`)
-    })
 
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 10_000 })
-    try {
-      await page.locator('h1').waitFor()
-    } catch (error) {
-      throw new Error(`${viewport.name} did not render:\n${errors.join('\n')}\n${error.message}`)
+    await page.locator('h1').waitFor()
+    const primaryImages = page.locator('.site-frame__image--primary')
+    for (let index = 0; index < (await primaryImages.count()); index += 1) {
+      const image = primaryImages.nth(index)
+      await image.scrollIntoViewIfNeeded()
+      await image.evaluate((element) => {
+        if (element.complete && element.naturalWidth > 0) return
+        return new Promise((resolve, reject) => {
+          element.addEventListener('load', resolve, { once: true })
+          element.addEventListener('error', reject, { once: true })
+        })
+      })
     }
-    await page.evaluate(async () => {
-      const pause = (duration) => new Promise((resolve) => setTimeout(resolve, duration))
-      for (let y = 0; y < document.body.scrollHeight; y += window.innerHeight * 0.8) {
-        window.scrollTo(0, y)
-        await pause(80)
-      }
+    await page.evaluate(() => {
       document.querySelectorAll('.reveal').forEach((element) => element.classList.add('is-visible'))
       window.scrollTo(0, 0)
-      await pause(120)
     })
+    await page.waitForTimeout(80)
     await page.screenshot({
       path: `/tmp/ben-portfolio-${viewport.name}.png`,
       fullPage: true,
     })
 
-    const projectCount = await page.locator('.project').count()
-    const title = await page.locator('h1').innerText()
+    const [h1Count, proofCount, caseStudyCount, projectCount, title, hasOverflow] = await Promise.all([
+      page.locator('h1').count(),
+      page.locator('.proof__item').count(),
+      page.locator('.case-study').count(),
+      page.locator('.project').count(),
+      page.locator('h1').innerText(),
+      page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1),
+    ])
 
-    if (projectCount !== 3) {
-      throw new Error(`Expected 3 projects at ${viewport.name}, received ${projectCount}`)
+    if (h1Count !== 1 || proofCount !== 4 || caseStudyCount !== 3 || projectCount !== 3) {
+      throw new Error(
+        `${viewport.name} content counts were h1=${h1Count}, proof=${proofCount}, cases=${caseStudyCount}, projects=${projectCount}`,
+      )
     }
-
-    if (!title.includes('Ideas into')) {
+    if (!title.includes('I build strong teams') || !title.includes('and useful software.')) {
       throw new Error(`Hero heading did not render at ${viewport.name}`)
     }
+    if (hasOverflow) throw new Error(`${viewport.name} has horizontal page overflow`)
+    if (errors.length) throw new Error(`${viewport.name} browser errors:\n${errors.join('\n')}`)
 
-    if (errors.length) {
-      throw new Error(`${viewport.name} browser errors:\n${errors.join('\n')}`)
+    const unloadedImages = await page.locator('.site-frame__image--primary').evaluateAll((images) =>
+      images.filter((image) => image.naturalWidth !== 1440).map((image) => image.currentSrc),
+    )
+    if (unloadedImages.length) {
+      throw new Error(`${viewport.name} has unloaded product screenshots: ${unloadedImages.join(', ')}`)
     }
 
-    if (viewport.name === 'desktop') {
-      const projectBoxes = await page.locator('.project').evaluateAll((elements) =>
-        elements.map((element) => {
-          const box = element.getBoundingClientRect()
-          return { x: box.x, y: box.y, width: box.width }
-        }),
-      )
+    const projectBoxes = await page.locator('.project').evaluateAll((elements) =>
+      elements.map((element) => {
+        const box = element.getBoundingClientRect()
+        return { x: box.x, y: box.y }
+      }),
+    )
+    if (viewport.width >= 1280) {
       if (new Set(projectBoxes.map((box) => Math.round(box.y))).size !== 1) {
-        throw new Error('Desktop projects are not aligned in a single row')
+        throw new Error(`${viewport.name} projects are not aligned in a single row`)
       }
-
-      const firstProject = page.locator('.site-frame').first()
-      const previewImage = firstProject.locator('.site-frame__image--primary')
-      const beforeHover = await previewImage.evaluate(
-        (element) => getComputedStyle(element).transform,
+    } else if (viewport.width <= 768) {
+      const stacked = projectBoxes.every(
+        (box, index) => index === 0 || box.y > projectBoxes[index - 1].y,
       )
-      await firstProject.hover()
-      await page.waitForTimeout(700)
-      const afterHover = await previewImage.evaluate(
-        (element) => getComputedStyle(element).transform,
-      )
-      const animatedPreview = firstProject.locator('.site-frame__image--secondary')
-      const animatedSource = await animatedPreview.getAttribute('src')
-      const animatedWidth = await animatedPreview.evaluate((element) => element.naturalWidth)
-
-      if (beforeHover === afterHover) {
-        throw new Error('Desktop project preview did not animate on hover')
-      }
-      if (!animatedSource?.endsWith('.gif') || animatedWidth !== 720) {
-        throw new Error('Desktop project GIF did not load on hover')
-      }
-    } else {
-      const mobileProjectBoxes = await page.locator('.project').evaluateAll((elements) =>
-        elements.map((element) => {
-          const box = element.getBoundingClientRect()
-          return { x: box.x, y: box.y, width: box.width }
-        }),
-      )
-      const alignedLeft = new Set(mobileProjectBoxes.map((box) => Math.round(box.x))).size === 1
-      const stackedVertically = mobileProjectBoxes.every(
-        (box, index) => index === 0 || box.y > mobileProjectBoxes[index - 1].y,
-      )
-      if (!alignedLeft || !stackedVertically) {
-        throw new Error('Mobile projects are not arranged as a vertical stack')
-      }
+      if (!stacked) throw new Error(`${viewport.name} projects are not vertically stacked`)
     }
 
-    console.log(`${viewport.name}: ${viewport.width}×${viewport.height}, 3 projects, no browser errors`)
+    if (viewport.name === 'desktop-1440') {
+      const firstProject = page.locator('.site-frame').first()
+      await firstProject.hover()
+      const animatedPreview = firstProject.locator('.site-frame__image--secondary')
+      await animatedPreview.waitFor({ state: 'attached' })
+      await page.waitForTimeout(350)
+      const [animatedSource, animatedWidth] = await Promise.all([
+        animatedPreview.getAttribute('src'),
+        animatedPreview.evaluate((element) => element.naturalWidth),
+      ])
+      if (!animatedSource?.endsWith('.gif') || animatedWidth !== 720) {
+        throw new Error('Desktop project GIF did not load on demand after hover')
+      }
+
+      await page.keyboard.press('Home')
+      await page.locator('body').press('Tab')
+      const focusIsInteractive = await page.evaluate(() =>
+        ['A', 'BUTTON', 'SUMMARY'].includes(document.activeElement?.tagName),
+      )
+      if (!focusIsInteractive) throw new Error('Keyboard navigation did not reach an interactive element')
+    }
+
+    console.log(
+      `${viewport.name}: ${viewport.width}×${viewport.height}, responsive content and layout verified`,
+    )
     await page.close()
   }
 
-  const noScriptContext = await browser.newContext({
+  const reducedMotionContext = await browser.newContext({
     viewport: { width: 1280, height: 900 },
+    reducedMotion: 'reduce',
+  })
+  const reducedMotionPage = await reducedMotionContext.newPage()
+  await reducedMotionPage.goto(url, { waitUntil: 'domcontentloaded', timeout: 10_000 })
+  await reducedMotionPage.locator('.site-frame').first().hover()
+  await reducedMotionPage.waitForTimeout(100)
+  if ((await reducedMotionPage.locator('.site-frame__image--secondary').count()) !== 0) {
+    throw new Error('Animated project preview loaded despite reduced-motion preference')
+  }
+  const cursorDisplay = await reducedMotionPage.locator('.cursor').evaluate(
+    (element) => getComputedStyle(element).display,
+  )
+  if (cursorDisplay !== 'none') throw new Error('Decorative cursor remains enabled in reduced motion')
+  console.log('reduced-motion: decorative motion and animated previews disabled')
+  await reducedMotionContext.close()
+
+  const noScriptContext = await browser.newContext({
+    viewport: { width: 375, height: 812 },
     javaScriptEnabled: false,
   })
   const noScriptPage = await noScriptContext.newPage()
@@ -127,24 +153,39 @@ try {
 
   const noScriptText = await noScriptPage.locator('body').innerText()
   const staticLinks = await noScriptPage.locator('a').evaluateAll((links) =>
-    links.map((link) => link.href),
+    links.map((link) => link.getAttribute('href')),
   )
   for (const text of [
-    'Ideas into',
-    'PrepAI',
-    'A smarter grocery planning experience',
+    'I build strong teams',
+    '5 days → 1 day',
+    'Selected leadership work',
+    'Modernizing a customer-facing healthcare platform on AWS',
+    'Independent products',
+    'PlanPrep ingests purchase history',
     'Is Left Handed',
     'Forray',
+    'An engineering leader who still builds.',
+    'Let’s build the next useful thing.',
   ]) {
     if (!noScriptText.includes(text)) throw new Error(`No-JavaScript page is missing: ${text}`)
   }
   for (const href of [
-    'https://planprep.ai/',
-    'https://www.linkedin.com/in/benvanwagner',
+    'mailto:ben.vanwagner@gmail.com',
+    '/assets/cv-benjamin-van-wagner.pdf',
+    'https://planprep.ai',
+    'https://linkedin.com/in/benvanwagner',
   ]) {
     if (!staticLinks.includes(href)) throw new Error(`No-JavaScript page is missing link: ${href}`)
   }
-  console.log('no-js: full homepage text and required links are readable')
+
+  await noScriptPage.locator('.navigation summary').click()
+  const leadershipLink = noScriptPage.locator('.navigation a[href="#leadership"]')
+  if (!(await leadershipLink.isVisible())) throw new Error('No-JavaScript mobile navigation does not open')
+  await leadershipLink.click()
+  if (!noScriptPage.url().endsWith('#leadership')) {
+    throw new Error('No-JavaScript navigation did not reach the leadership section')
+  }
+  console.log('no-js: full content, resume/contact links, and native mobile navigation verified')
   await noScriptContext.close()
 } finally {
   await browser.close()
