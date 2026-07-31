@@ -1,5 +1,5 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
 import './styles.css'
 
 const projects = [
@@ -152,7 +152,7 @@ function Project({ project, index }) {
   )
 }
 
-function App() {
+export function App() {
   const cursorRef = useRef(null)
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -287,6 +287,14 @@ function App() {
         <div className="footer__links">
           <span>© {new Date().getFullYear()} Ben Van Wagner</span>
           <div>
+            <a
+              href="https://www.linkedin.com/in/benvanwagner"
+              target="_blank"
+              rel="noreferrer"
+            >
+              LinkedIn
+              <Arrow diagonal />
+            </a>
             {projects.map((project) => (
               <a key={project.domain} href={project.url} target="_blank" rel="noreferrer">
                 {project.domain}
@@ -300,8 +308,17 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+if (typeof document !== 'undefined') {
+  const container = document.getElementById('root')
+  const application = (
+    <StrictMode>
+      <App />
+    </StrictMode>
+  )
+
+  if (container.hasChildNodes()) {
+    hydrateRoot(container, application)
+  } else {
+    createRoot(container).render(application)
+  }
+}

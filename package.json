@@ -5,11 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "npm run build:client && npm run build:ssr && npm run prerender && npm run verify:static",
+    "build:client": "vite build",
+    "build:ssr": "vite build --ssr src/entry-server.jsx --outDir .ssr",
+    "prerender": "node scripts/prerender.mjs",
     "preview": "vite preview",
     "capture:planprep-dashboard": "node scripts/capture-planprep-dashboard.mjs",
     "capture:gifs": "node scripts/capture-gifs.mjs",
     "capture:sites": "node scripts/capture-sites.mjs",
+    "create:og-image": "node scripts/create-og-image.mjs",
+    "verify:static": "node scripts/verify-static.mjs",
     "verify:visual": "node scripts/verify-visual.mjs"
   },
   "dependencies": {

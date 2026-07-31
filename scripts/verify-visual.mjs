@@ -117,6 +117,35 @@ try {
     console.log(`${viewport.name}: ${viewport.width}×${viewport.height}, 3 projects, no browser errors`)
     await page.close()
   }
+
+  const noScriptContext = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    javaScriptEnabled: false,
+  })
+  const noScriptPage = await noScriptContext.newPage()
+  await noScriptPage.goto(url, { waitUntil: 'domcontentloaded', timeout: 10_000 })
+
+  const noScriptText = await noScriptPage.locator('body').innerText()
+  const staticLinks = await noScriptPage.locator('a').evaluateAll((links) =>
+    links.map((link) => link.href),
+  )
+  for (const text of [
+    'Ideas into',
+    'PrepAI',
+    'A smarter grocery planning experience',
+    'Is Left Handed',
+    'Forray',
+  ]) {
+    if (!noScriptText.includes(text)) throw new Error(`No-JavaScript page is missing: ${text}`)
+  }
+  for (const href of [
+    'https://planprep.ai/',
+    'https://www.linkedin.com/in/benvanwagner',
+  ]) {
+    if (!staticLinks.includes(href)) throw new Error(`No-JavaScript page is missing link: ${href}`)
+  }
+  console.log('no-js: full homepage text and required links are readable')
+  await noScriptContext.close()
 } finally {
   await browser.close()
 }
